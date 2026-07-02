@@ -18,22 +18,20 @@ router.get('/dashboard', async (req, res) => {
       FROM maquinas
     `);
 
-    // Financeiro geral — últimos 30 dias
+    // Financeiro geral — total acumulado
     const [[financeiro]] = await db.query(`
       SELECT
         COALESCE(SUM(l.receita), 0)                    AS receita_mes,
         COALESCE(SUM(l.horas_trabalhadas), 0)          AS horas_mes,
         COALESCE(
           (SELECT SUM(a.valor_total)
-           FROM abastecimentos a
-           WHERE a.data >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)), 0
+           FROM abastecimentos a), 0
         )                                               AS custo_diesel_mes
       FROM lancamentos l
-      WHERE l.data >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
     `);
     financeiro.lucro_mes = parseFloat(financeiro.receita_mes) - parseFloat(financeiro.custo_diesel_mes);
 
-    // Financeiro por máquina — últimos 30 dias
+    // Financeiro por máquina — total acumulado
     const [porMaquina] = await db.query(`
       SELECT
         m.id, m.codigo, m.nome, m.status,
@@ -44,13 +42,10 @@ router.get('/dashboard', async (req, res) => {
         COALESCE(
           (SELECT SUM(a.valor_total)
            FROM abastecimentos a
-           WHERE a.maquina_id = m.id
-             AND a.data >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)), 0
+           WHERE a.maquina_id = m.id), 0
         )                                               AS custo_diesel_mes
       FROM maquinas m
-      LEFT JOIN lancamentos l
-             ON l.maquina_id = m.id
-            AND l.data >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+      LEFT JOIN lancamentos l ON l.maquina_id = m.id
       GROUP BY m.id
       ORDER BY m.codigo
     `);
@@ -59,49 +54,44 @@ router.get('/dashboard', async (req, res) => {
       m.lucro_mes = parseFloat(m.receita_mes) - parseFloat(m.custo_diesel_mes);
     });
 
-    // Receita + custo diesel por dia (últimos 14 dias)
+    // Receita + custo diesel por dia (todos os registros)
     const [porDia] = await db.query(`
       SELECT
         d.dia,
-        COALESCE(l.receita, 0)      AS receita,
+        COALESCE(l.receita, 0)       AS receita,
         COALESCE(ab.custo_diesel, 0) AS custo_diesel
       FROM (
         SELECT DATE_FORMAT(data, '%d/%m') AS dia, data
         FROM lancamentos
-        WHERE data >= DATE_SUB(CURDATE(), INTERVAL 14 DAY)
         GROUP BY data
       ) d
       LEFT JOIN (
         SELECT data, SUM(receita) AS receita
         FROM lancamentos
-        WHERE data >= DATE_SUB(CURDATE(), INTERVAL 14 DAY)
         GROUP BY data
       ) l ON l.data = d.data
       LEFT JOIN (
         SELECT data, SUM(valor_total) AS custo_diesel
         FROM abastecimentos
-        WHERE data >= DATE_SUB(CURDATE(), INTERVAL 14 DAY)
         GROUP BY data
       ) ab ON ab.data = d.data
       ORDER BY d.data ASC
     `);
 
-    // Horas e receita por atividade (30 dias)
+    // Horas e receita por atividade (total acumulado)
     const [porAtividade] = await db.query(`
       SELECT tipo_atividade,
              SUM(horas_trabalhadas) AS horas,
              COALESCE(SUM(receita), 0) AS receita
       FROM lancamentos
-      WHERE data >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
       GROUP BY tipo_atividade
     `);
 
-    // Combustível mês
+    // Combustível total acumulado
     const [[combustivel]] = await db.query(`
       SELECT COALESCE(SUM(litros),0)      AS litros_mes,
              COALESCE(SUM(valor_total),0) AS custo_mes
       FROM abastecimentos
-      WHERE data >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
     `);
 
     // Lançamentos recentes
